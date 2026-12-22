@@ -232,6 +232,7 @@
     .action-btn:hover { opacity: 0.9; }
     .btn-success { background: #16a34a; color: #fff; }
     .btn-escalate { background: #ea580c; color: #fff; }
+    .btn-whatsapp { background: #25D366; color: #0b1623; font-weight: 800; }
     .btn-secondary { background: #334155; color: #f8fafc; }
     .chat-input-bar {
       padding: 14px 16px;
@@ -463,6 +464,7 @@
       <div class="phone-display">01100775386</div>
       <div class="modal-footer" style="justify-content: center;">
         <a class="action-btn btn-success" id="btnDialNow" href="tel:+201100775386" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px;">📞 اتصل الآن (01100775386)</a>
+        <a class="action-btn btn-whatsapp" id="btnWhatsApp" href="https://wa.me/201100775386?text=%D9%85%D8%B1%D8%AD%D8%A8%D8%A7%D9%8B%20%D9%8A%D8%A7%20%D8%A8%D8%B1%D9%83%D8%A7%D9%88%D9%8A%D8%8C%20%D9%85%D8%AD%D8%AA%D8%A7%D8%AC%20%D9%85%D8%B3%D8%A7%D8%B9%D8%AF%D8%A9%20IT%20%D9%85%D9%86%20%D8%A8%D9%88%D8%A7%D8%A8%D8%A9%20RFCO" target="_blank" rel="noopener" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px;">💬 تواصل واتساب (WhatsApp)</a>
         <button class="action-btn btn-escalate" id="btnCopyPhone" onclick="copyPhoneNumber()">📋 نسخ الرقم</button>
         <button class="action-btn btn-secondary" id="btnCloseCall" onclick="closeCallModal()">إغلاق</button>
       </div>
@@ -511,10 +513,11 @@
         btnTeams: "💬 نسخ لإرسالها في Teams",
         btnClose: "إغلاق",
         copied: "✅ تمام اتنسخت! اعمل Paste مباشرة في شات Teams مع فريق الـ IT.",
-        btnCall: "📞 تواصل مع بركاوي عبر الهاتف",
-        callTitle: "📞 تواصل مع بركاوي عبر الهاتف",
-        callSub: "اضغط اتصل الآن أو اطلب الرقم ده مباشرة — جاري بدء الاتصال:",
+        btnCall: "📞 تواصل مع بركاوي (هاتف / واتساب)",
+        callTitle: "📞 تواصل مع بركاوي — هاتف أو واتساب",
+        callSub: "اختار تتصل بيا مباشرة أو تبعتلي رسالة على واتساب على الرقم ده:",
         btnDialNow: "📞 اتصل الآن (01100775386)",
+        btnWhatsApp: "💬 تواصل عبر واتساب",
         btnCopyPhone: "📋 نسخ الرقم",
         phoneCopied: "✅ تم نسخ رقم الموبايل 01100775386!",
         cats: [
@@ -560,10 +563,11 @@
         btnTeams: "💬 نسخ لإرسالها عبر Teams",
         btnClose: "إغلاق",
         copied: "✅ تم نسخ تفاصيل التذكرة بنجاح! يمكنك لصقها مباشرة في محادثة Teams.",
-        btnCall: "📞 تواصل مع بركاوي عبر الهاتف",
-        callTitle: "📞 تواصل مع بركاوي عبر الهاتف",
-        callSub: "يمكنك الاتصال مباشرة عبر رقم الهاتف التالي — جاري بدء الاتصال:",
+        btnCall: "📞 تواصل مع بركاوي (هاتف / واتساب)",
+        callTitle: "📞 تواصل مع بركاوي — هاتف أو واتساب",
+        callSub: "يمكنك الاتصال هاتفياً أو المراسلة مباشرة عبر واتساب على الرقم التالي:",
         btnDialNow: "📞 اتصل الآن (01100775386)",
+        btnWhatsApp: "💬 تواصل عبر واتساب",
         btnCopyPhone: "📋 نسخ الرقم",
         phoneCopied: "✅ تم نسخ رقم الهاتف 01100775386 بنجاح!",
         cats: [
@@ -609,10 +613,11 @@
         btnTeams: "💬 Copy for Teams Chat",
         btnClose: "Close",
         copied: "✅ Ticket details copied! Paste directly into your Teams chat with IT.",
-        btnCall: "📞 Call Berkawy by Phone",
-        callTitle: "📞 Contact Berkawy by Phone",
-        callSub: "Call Mohamed directly using the number below — launching dialer:",
+        btnCall: "📞 Call / WhatsApp Berkawy",
+        callTitle: "📞 Contact Berkawy (Phone / WhatsApp)",
+        callSub: "Call Mohamed directly or send a WhatsApp message using the number below:",
         btnDialNow: "📞 Call Now (01100775386)",
+        btnWhatsApp: "💬 Chat on WhatsApp",
         btnCopyPhone: "📋 Copy Number",
         phoneCopied: "✅ Phone number 01100775386 copied!",
         cats: [
@@ -708,6 +713,7 @@
       document.getElementById("callModalTitle").textContent = u.callTitle;
       document.getElementById("callModalSub").textContent = u.callSub;
       document.getElementById("btnDialNow").textContent = u.btnDialNow;
+      document.getElementById("btnWhatsApp").textContent = u.btnWhatsApp;
       document.getElementById("btnCopyPhone").textContent = u.btnCopyPhone;
       document.getElementById("btnCloseCall").textContent = u.btnClose;
 
@@ -859,7 +865,6 @@
     function openCallModal() {
       document.getElementById("phoneCopyNotice").style.display = "none";
       document.getElementById("callModal").classList.add("open");
-      setTimeout(() => { window.location.href = "tel:+201100775386"; }, 250);
     }
 
     function closeCallModal() {
