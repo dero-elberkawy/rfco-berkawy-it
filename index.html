@@ -252,6 +252,55 @@
       outline: none;
     }
     .chat-input-bar input:focus { border-color: var(--accent); }
+    .mic-btn {
+      background: var(--bg-card-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 12px;
+      width: 48px;
+      min-width: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 19px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .mic-btn:hover { border-color: var(--accent); background: rgba(6, 182, 212, 0.16); }
+    .mic-btn.listening {
+      background: #dc2626;
+      border-color: #f87171;
+      color: #fff;
+      animation: micPulse 1s infinite;
+    }
+    @keyframes micPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.65); }
+      50% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+    }
+    .voice-bar {
+      padding: 6px 18px;
+      font-size: 12px;
+      color: #fda4af;
+      background: rgba(220, 38, 38, 0.15);
+      border-top: 1px solid rgba(248, 113, 113, 0.3);
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .voice-bar.active { display: flex; }
+    .chat-header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .btn-voice-on { background: rgba(6, 182, 212, 0.22); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45); }
+    .btn-voice-off { background: #334155; color: #cbd5e1; border: 1px solid var(--border); }
+    .speak-mini-btn {
+      background: transparent;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      color: var(--accent-2);
+      border-radius: 8px;
+      padding: 4px 9px;
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .speak-mini-btn:hover { background: rgba(56, 189, 248, 0.15); }
     .send-btn {
       background: linear-gradient(135deg, var(--accent), #2563eb);
       color: #fff;
@@ -401,13 +450,22 @@
           <h2 id="chatTitle">محادثة مباشرة مع بركاوي الجن</h2>
           <span id="chatSub">اكتب مشكلتك بالمصري أو العربي الفصحى أو الإنجليزي وهرد عليك بنفس لغتك فوراً</span>
         </div>
-        <button class="action-btn btn-secondary" id="btnReset" onclick="resetChat()">محادثة جديدة</button>
+        <div class="chat-header-actions">
+          <button class="action-btn btn-voice-on" id="btnVoiceToggle" onclick="toggleVoice()">🔊 الرد الصوتي: شغال</button>
+          <button class="action-btn btn-secondary" id="btnStopSpeak" onclick="stopSpeaking()" style="display:none;">⏹️ إيقاف الصوت</button>
+          <button class="action-btn btn-secondary" id="btnReset" onclick="resetChat()">محادثة جديدة</button>
+        </div>
       </div>
 
       <div class="chat-messages" id="chatMessages"></div>
 
+      <div class="voice-bar" id="voiceBar">
+        <span id="voiceBarText">🎙️ جاري الاستماع... اتكلم دلوقتي</span>
+        <button type="button" class="action-btn btn-secondary" style="padding:3px 9px; font-size:11px;" onclick="stopListening()">إلغاء</button>
+      </div>
       <form class="chat-input-bar" onsubmit="handleSend(event)">
-        <input id="userInput" type="text" placeholder="اكتب مشكلتك هنا... مثلاً: الأوتلوك مهنج ومش بيستقبل إيميلات" autocomplete="off" />
+        <button type="button" class="mic-btn" id="btnMic" onclick="toggleMic()" title="تحدث بالصوت / Speak">🎤</button>
+        <input id="userInput" type="text" placeholder="اكتب مشكلتك أو اضغط على المايك 🎤 واتكلم..." autocomplete="off" />
         <button class="send-btn" id="btnSend" type="submit">إرسال</button>
       </form>
     </section>
@@ -475,6 +533,15 @@
   <script>
     const IT_EMAIL = "mohamed.elberkawy@rfcodevelopment.com";
     let currentLang = "eg";
+    let voiceEnabled = true;
+    let recognition = null;
+    let isListening = false;
+    let availableVoices = [];
+    if ("speechSynthesis" in window) {
+      const loadVoices = () => { availableVoices = window.speechSynthesis.getVoices() || []; };
+      loadVoices();
+      window.speechSynthesis.onvoiceschanged = loadVoices;
+    }
     let lastIssueText = "";
     let lastCat = "Other";
 
@@ -520,6 +587,12 @@
         btnWhatsApp: "💬 تواصل عبر واتساب",
         btnCopyPhone: "📋 نسخ الرقم",
         phoneCopied: "✅ تم نسخ رقم الموبايل 01100775386!",
+        voiceOn: "🔊 الرد الصوتي: شغال",
+        voiceOff: "🔇 الرد الصوتي: مكتوم",
+        stopSpeak: "⏹️ إيقاف الصوت",
+        listening: "🎙️ بركاوي سامعك... اتكلم دلوقتي!",
+        micUnsupported: "المتصفح ده مش بيدعم المايك الصوتي — جرّب فتح البوابة على Google Chrome أو Microsoft Edge.",
+        replayVoice: "🔊 اسمع الرد",
         cats: [
           ["outlook", "📧 مشاكل Outlook"],
           ["network", "🌐 النت و Wi-Fi"],
@@ -570,6 +643,12 @@
         btnWhatsApp: "💬 تواصل عبر واتساب",
         btnCopyPhone: "📋 نسخ الرقم",
         phoneCopied: "✅ تم نسخ رقم الهاتف 01100775386 بنجاح!",
+        voiceOn: "🔊 الرد الصوتي: مفعّل",
+        voiceOff: "🔇 الرد الصوتي: مكتوم",
+        stopSpeak: "⏹️ إيقاف الصوت",
+        listening: "🎙️ جاري الاستماع... تفضل بالتحدث الآن",
+        micUnsupported: "هذا المتصفح لا يدعم الإدخال الصوتي — يرجى استخدام Google Chrome أو Microsoft Edge.",
+        replayVoice: "🔊 استماع للرد",
         cats: [
           ["outlook", "📧 البريد الإلكتروني Outlook"],
           ["network", "🌐 الشبكة والإنترنت"],
@@ -620,6 +699,12 @@
         btnWhatsApp: "💬 Chat on WhatsApp",
         btnCopyPhone: "📋 Copy Number",
         phoneCopied: "✅ Phone number 01100775386 copied!",
+        voiceOn: "🔊 Voice Reply: ON",
+        voiceOff: "🔇 Voice Reply: OFF",
+        stopSpeak: "⏹️ Stop Voice",
+        listening: "🎙️ Listening... Speak now!",
+        micUnsupported: "Voice input is not supported in this browser — please use Google Chrome or Microsoft Edge.",
+        replayVoice: "🔊 Listen",
         cats: [
           ["outlook", "📧 Outlook & Email"],
           ["network", "🌐 Network & Wi-Fi"],
@@ -716,6 +801,9 @@
       document.getElementById("btnWhatsApp").textContent = u.btnWhatsApp;
       document.getElementById("btnCopyPhone").textContent = u.btnCopyPhone;
       document.getElementById("btnCloseCall").textContent = u.btnClose;
+      updateVoiceToggleUI();
+      document.getElementById("btnStopSpeak").textContent = u.stopSpeak;
+      document.getElementById("voiceBarText").textContent = u.listening;
 
       ["eg", "ar", "en"].forEach(l => {
         document.getElementById("btn-" + l).classList.toggle("active", l === currentLang);
@@ -750,29 +838,51 @@
       return currentLang;
     }
 
-    function addMessage(text, sender, showFeedback=false, lang=currentLang) {
+    function addMessage(text, sender, showFeedback=false, lang=currentLang, autoSpeak=true) {
       const u = UI[lang];
       const div = document.createElement("div");
       div.className = "msg " + sender;
       div.dir = u.dir;
-      div.textContent = text;
-      if (showFeedback) {
+      const bodySpan = document.createElement("div");
+      bodySpan.textContent = text;
+      div.appendChild(bodySpan);
+
+      if (sender === "bot") {
         const actions = document.createElement("div");
         actions.className = "msg-actions";
-        actions.innerHTML = `
-          <button class="action-btn btn-success" onclick="markSolved()">${u.btnSolved}</button>
-          <button class="action-btn btn-escalate" onclick="openTicketModal()">${u.btnEscalate}</button>
-        `;
+        const listenBtn = document.createElement("button");
+        listenBtn.className = "speak-mini-btn";
+        listenBtn.textContent = u.replayVoice;
+        listenBtn.onclick = () => speakText(text, lang);
+        actions.appendChild(listenBtn);
+
+        if (showFeedback) {
+          const solvedBtn = document.createElement("button");
+          solvedBtn.className = "action-btn btn-success";
+          solvedBtn.textContent = u.btnSolved;
+          solvedBtn.onclick = markSolved;
+          const escBtn = document.createElement("button");
+          escBtn.className = "action-btn btn-escalate";
+          escBtn.textContent = u.btnEscalate;
+          escBtn.onclick = openTicketModal;
+          actions.appendChild(solvedBtn);
+          actions.appendChild(escBtn);
+        }
         div.appendChild(actions);
       }
+
       chatEl.appendChild(div);
       chatEl.scrollTop = chatEl.scrollHeight;
-      if (sender === "bot") pulseAvatar();
+      if (sender === "bot") {
+        pulseAvatar();
+        if (autoSpeak && voiceEnabled) speakText(text, lang);
+      }
     }
 
     function resetChat() {
       chatEl.innerHTML = "";
-      addMessage(UI[currentLang].greeting, "bot", false, currentLang);
+      stopSpeaking();
+      addMessage(UI[currentLang].greeting, "bot", false, currentLang, false);
     }
 
     function selectCategory(key, label) {
@@ -877,6 +987,186 @@
         el.textContent = UI[currentLang].phoneCopied;
         el.style.display = "block";
       });
+    }
+
+
+    function updateVoiceToggleUI() {
+      const u = UI[currentLang];
+      const btn = document.getElementById("btnVoiceToggle");
+      btn.textContent = voiceEnabled ? u.voiceOn : u.voiceOff;
+      btn.className = "action-btn " + (voiceEnabled ? "btn-voice-on" : "btn-voice-off");
+    }
+
+    function toggleVoice() {
+      voiceEnabled = !voiceEnabled;
+      if (!voiceEnabled) stopSpeaking();
+      updateVoiceToggleUI();
+    }
+
+    function cleanForSpeech(text, lang) {
+      let s = text
+        .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, "")
+        .replace(/\n+/g, "، ")
+        .trim();
+
+      if (lang !== "en") {
+        const map = [
+          [/outlook\.office\.com/gi, "موقع أوتلوك على المتصفح"],
+          [/portal\.office\.com/gi, "بوابة أوفيس على المتصفح"],
+          [/Microsoft Print to PDF/gi, "طباعة بي دي إف"],
+          [/Bluetooth & devices/gi, "البلوتوث والأجهزة"],
+          [/Printers & scanners/gi, "الطابعات والاسكانر"],
+          [/Open print queue/gi, "قائمة انتظار الطباعة"],
+          [/Forgot my password/gi, "نسيت كلمة السر"],
+          [/Ctrl \+ Shift \+ Esc/gi, "كنترول وشيفت وإسكيب"],
+          [/Control Panel/gi, "لوحة التحكم"],
+          [/Office Account/gi, "حساب أوفيس"],
+          [/Send\/Receive/gi, "سِند آند ريسيف"],
+          [/Work Offline/gi, "وورك أوفلاين"],
+          [/No Internet/gi, "نو إنترنت"],
+          [/Cancel All/gi, "كانسل أول"],
+          [/Task Manager/gi, "تاسك مانجر"],
+          [/Quick Repair/gi, "كويك ريبير"],
+          [/Paper Jam/gi, "ورق محشور"],
+          [/Caps Lock/gi, "كابس لوك"],
+          [/End Task/gi, "إند تاسك"],
+          [/Sign out/gi, "تسجيل خروج"],
+          [/Sign in/gi, "تسجيل دخول"],
+          [/Microsoft 365/gi, "مايكروسوفت 365"],
+          [/Outlook/gi, "أوتلوك"],
+          [/Outbox/gi, "أوت بوكس"],
+          [/Teams/gi, "تيمز"],
+          [/Wi-Fi/gi, "واي فاي"],
+          [/Restart/gi, "ريستارت"],
+          [/Limited/gi, "محدود"],
+          [/Settings/gi, "الإعدادات"],
+          [/Programs/gi, "البرامج"],
+          [/Office/gi, "أوفيس"],
+          [/Excel/gi, "إكسل"],
+          [/Word/gi, "وورد"],
+          [/Print/gi, "برينت"],
+          [/Admin/gi, "أدمن"],
+          [/Sleep/gi, "سليب"],
+          [/File/gi, "ملف"],
+          [/RFCO/gi, "رفكو"],
+          [/LAN/gi, "كابل الشبكة"],
+          [/\bIT\b/g, "آي تي"],
+          [/\bC:/g, "قرص سي"],
+          [/\s*>\s*/g, "، وبعدين "],
+          [/\b1\./g, "أولاً، "],
+          [/\b2\./g, "ثانياً، "],
+          [/\b3\./g, "ثالثاً، "],
+          [/\b4\./g, "رابعاً، "],
+          [/\(.*?\)/g, ""]
+        ];
+        for (const [rx, rep] of map) s = s.replace(rx, rep);
+      }
+      return s.replace(/\s{2,}/g, " ").trim();
+    }
+
+    function pickBestVoice(lang) {
+      const voices = availableVoices.length ? availableVoices : (window.speechSynthesis.getVoices() || []);
+      if (!voices.length) return null;
+      if (lang === "en") {
+        return voices.find(v => /Natural|Google US English/i.test(v.name) && /^en[-_]US/i.test(v.lang))
+            || voices.find(v => /^en[-_]US/i.test(v.lang))
+            || voices.find(v => /^en/i.test(v.lang))
+            || null;
+      }
+      // Prioritize Egyptian Arabic Male Natural voice (e.g., Microsoft Shakir Online - Egypt)
+      return voices.find(v => /Shakir/i.test(v.name))
+          || voices.find(v => /^ar[-_]EG/i.test(v.lang) && /Natural|Online|Google/i.test(v.name))
+          || voices.find(v => /^ar[-_]EG/i.test(v.lang))
+          || voices.find(v => /Hamed|Zariyah|Google.*العربية|Arabic/i.test(v.name) && /^ar/i.test(v.lang))
+          || voices.find(v => /^ar/i.test(v.lang))
+          || null;
+    }
+
+    function speakText(text, lang) {
+      if (!("speechSynthesis" in window)) return;
+      stopSpeaking();
+      const cleaned = cleanForSpeech(text, lang);
+      if (!cleaned) return;
+      const utt = new SpeechSynthesisUtterance(cleaned);
+      const chosen = pickBestVoice(lang);
+      if (chosen) {
+        utt.voice = chosen;
+        utt.lang = chosen.lang;
+      } else {
+        utt.lang = lang === "en" ? "en-US" : "ar-EG";
+      }
+      utt.rate = lang === "en" ? 1.0 : 0.96;
+      utt.pitch = lang === "en" ? 1.0 : 0.95;
+
+      utt.onstart = () => {
+        ringEl.classList.add("speaking");
+        document.getElementById("btnStopSpeak").style.display = "inline-block";
+      };
+      utt.onend = utt.onerror = () => {
+        ringEl.classList.remove("speaking");
+        document.getElementById("btnStopSpeak").style.display = "none";
+      };
+      window.speechSynthesis.speak(utt);
+    }
+
+    function stopSpeaking() {
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+      ringEl.classList.remove("speaking");
+      const stopBtn = document.getElementById("btnStopSpeak");
+      if (stopBtn) stopBtn.style.display = "none";
+    }
+
+    function toggleMic() {
+      if (isListening) {
+        stopListening();
+        return;
+      }
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        addMessage(UI[currentLang].micUnsupported, "bot", false, currentLang, false);
+        return;
+      }
+      stopSpeaking();
+      recognition = new SR();
+      recognition.lang = currentLang === "en" ? "en-US" : "ar-EG";
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => {
+        isListening = true;
+        document.getElementById("btnMic").classList.add("listening");
+        document.getElementById("voiceBar").classList.add("active");
+      };
+
+      recognition.onresult = (event) => {
+        let transcript = "";
+        let isFinal = false;
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          transcript += event.results[i][0].transcript;
+          if (event.results[i].isFinal) isFinal = true;
+        }
+        document.getElementById("userInput").value = transcript.trim();
+        if (isFinal && transcript.trim()) {
+          stopListening();
+          handleSend(new Event("submit"));
+        }
+      };
+
+      recognition.onerror = () => stopListening();
+      recognition.onend = () => stopListening();
+      recognition.start();
+    }
+
+    function stopListening() {
+      isListening = false;
+      document.getElementById("btnMic").classList.remove("listening");
+      document.getElementById("voiceBar").classList.remove("active");
+      if (recognition) {
+        try { recognition.stop(); } catch (e) {}
+        recognition = null;
+      }
     }
 
     renderUI();
