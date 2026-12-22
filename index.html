@@ -414,7 +414,7 @@
         <button class="lang-btn" id="btn-ar" onclick="setLang('ar')">فصحى</button>
         <button class="lang-btn" id="btn-en" onclick="setLang('en')">English</button>
       </div>
-      <span class="pill online"><span class="dot"></span> <span id="pillOnline">متاح الآن • بصوت بركاوي الحقيقي v8</span></span>
+      <span class="pill online"><span class="dot"></span> <span id="pillOnline">متاح الآن • بصوت بركاوي الحقيقي v9</span></span>
       <span class="pill draft" id="pillDraft">وضع تجريبي: Draft Mode</span>
       <button class="pill" style="cursor:pointer" id="btnOpenTicket" onclick="openTicketModal()">+ فتح تذكرة</button>
       <button class="pill call-pill" id="btnHeaderCall" onclick="openCallModal()">📞 تواصل مع بركاوي عبر الهاتف</button>
@@ -460,8 +460,11 @@
       <div class="chat-messages" id="chatMessages"></div>
 
       <div class="voice-bar" id="voiceBar">
-        <span id="voiceBarText">🎙️ جاري الاستماع... اتكلم دلوقتي</span>
-        <button type="button" class="action-btn btn-secondary" style="padding:3px 9px; font-size:11px;" onclick="stopListening()">إلغاء</button>
+        <span id="voiceBarText">🎙️ بركاوي سامعك... خد راحتك واضغط «إرسال» لما تخلص</span>
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="action-btn btn-success" id="btnSendVoice" style="padding:4px 11px; font-size:11.5px;" onclick="finishAndSendVoice()">✅ إرسال</button>
+          <button type="button" class="action-btn btn-secondary" id="btnCancelVoice" style="padding:4px 9px; font-size:11.5px;" onclick="cancelListening()">إلغاء</button>
+        </div>
       </div>
       <form class="chat-input-bar" onsubmit="handleSend(event)">
         <button type="button" class="mic-btn" id="btnMic" onclick="toggleMic()" title="تحدث بالصوت / Speak">🎤</button>
@@ -553,7 +556,7 @@
       eg: {
         dir: "rtl",
         brandTitle: "بركاوي الجن — IT RFCO",
-        pillOnline: "متاح الآن • بصوت بركاوي الحقيقي v8",
+        pillOnline: "متاح الآن • بصوت بركاوي الحقيقي v9",
         pillDraft: "وضع تجريبي: Draft Mode",
         btnOpenTicket: "+ فتح تذكرة",
         avatarStatus: "متصل",
@@ -594,7 +597,7 @@
         voiceOn: "🔊 الرد الصوتي: شغال",
         voiceOff: "🔇 الرد الصوتي: مكتوم",
         stopSpeak: "⏹️ إيقاف الصوت",
-        listening: "🎙️ بركاوي سامعك... اتكلم دلوقتي!",
+        listening: "🎙️ بركاوي سامعك... خد راحتك في الكلام واضغط ✅ إرسال لما تخلص",
         micUnsupported: "المتصفح ده مش بيدعم المايك الصوتي — جرّب فتح البوابة على Google Chrome أو Microsoft Edge.",
         replayVoice: "🔊 اسمع الرد",
         cats: [
@@ -650,7 +653,7 @@
         voiceOn: "🔊 الرد الصوتي: مفعّل",
         voiceOff: "🔇 الرد الصوتي: مكتوم",
         stopSpeak: "⏹️ إيقاف الصوت",
-        listening: "🎙️ جاري الاستماع... تفضل بالتحدث الآن",
+        listening: "🎙️ جاري الاستماع... تحدث براحتك واضغط ✅ إرسال عند الانتهاء",
         micUnsupported: "هذا المتصفح لا يدعم الإدخال الصوتي — يرجى استخدام Google Chrome أو Microsoft Edge.",
         replayVoice: "🔊 استماع للرد",
         cats: [
@@ -706,7 +709,7 @@
         voiceOn: "🔊 Voice Reply: ON",
         voiceOff: "🔇 Voice Reply: OFF",
         stopSpeak: "⏹️ Stop Voice",
-        listening: "🎙️ Listening... Speak now!",
+        listening: "🎙️ Listening... Take your time, click ✅ Send when done",
         micUnsupported: "Voice input is not supported in this browser — please use Google Chrome or Microsoft Edge.",
         replayVoice: "🔊 Listen",
         cats: [
@@ -938,6 +941,7 @@
 
     function handleSend(e) {
       e.preventDefault();
+      if (isListening) stopListening();
       const input = document.getElementById("userInput");
       const val = input.value.trim();
       if (!val) return;
@@ -1179,9 +1183,12 @@
       if (stopBtn) stopBtn.style.display = "none";
     }
 
+    let voiceBuffer = "";
+
     function toggleMic() {
       if (isListening) {
-        stopListening();
+        // Clicking the pulsing mic button stops listening and keeps text ready (or sends if user clicks Send)
+        finishAndSendVoice();
         return;
       }
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -1190,44 +1197,77 @@
         return;
       }
       stopSpeaking();
+      voiceBuffer = document.getElementById("userInput").value.trim();
+      if (voiceBuffer) voiceBuffer += " ";
+
       recognition = new SR();
       recognition.lang = currentLang === "en" ? "en-US" : "ar-EG";
+      recognition.continuous = true;
       recognition.interimResults = true;
       recognition.maxAlternatives = 1;
 
       recognition.onstart = () => {
         isListening = true;
-        document.getElementById("btnMic").classList.add("listening");
+        const btn = document.getElementById("btnMic");
+        btn.classList.add("listening");
+        btn.textContent = "⏹️";
         document.getElementById("voiceBar").classList.add("active");
       };
 
       recognition.onresult = (event) => {
-        let transcript = "";
-        let isFinal = false;
+        let interim = "";
         for (let i = event.resultIndex; i < event.results.length; i++) {
-          transcript += event.results[i][0].transcript;
-          if (event.results[i].isFinal) isFinal = true;
+          const piece = event.results[i][0].transcript;
+          if (event.results[i].isFinal) {
+            voiceBuffer += piece.trim() + " ";
+          } else {
+            interim += piece;
+          }
         }
-        document.getElementById("userInput").value = transcript.trim();
-        if (isFinal && transcript.trim()) {
-          stopListening();
-          handleSend(new Event("submit"));
+        document.getElementById("userInput").value = (voiceBuffer + interim).trim();
+      };
+
+      recognition.onerror = (e) => {
+        if (e && (e.error === "no-speech" || e.error === "aborted")) return;
+        stopListening();
+      };
+
+      recognition.onend = () => {
+        // If user hasn't stopped yet (just paused mid-sentence), keep listening seamlessly!
+        if (isListening && recognition) {
+          try { recognition.start(); } catch (e) { stopListening(); }
         }
       };
 
-      recognition.onerror = () => stopListening();
-      recognition.onend = () => stopListening();
       recognition.start();
     }
 
     function stopListening() {
       isListening = false;
-      document.getElementById("btnMic").classList.remove("listening");
-      document.getElementById("voiceBar").classList.remove("active");
-      if (recognition) {
-        try { recognition.stop(); } catch (e) {}
-        recognition = null;
+      const btn = document.getElementById("btnMic");
+      if (btn) {
+        btn.classList.remove("listening");
+        btn.textContent = "🎤";
       }
+      const bar = document.getElementById("voiceBar");
+      if (bar) bar.classList.remove("active");
+      if (recognition) {
+        const r = recognition;
+        recognition = null;
+        try { r.onend = null; r.stop(); } catch (e) {}
+      }
+    }
+
+    function finishAndSendVoice() {
+      stopListening();
+      const val = document.getElementById("userInput").value.trim();
+      if (val) handleSend(new Event("submit"));
+    }
+
+    function cancelListening() {
+      stopListening();
+      voiceBuffer = "";
+      document.getElementById("userInput").value = "";
     }
 
     renderUI();
