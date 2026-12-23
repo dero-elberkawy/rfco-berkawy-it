@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>بركاوي الجن — IT RFCO</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2306b6d4'/%3E%3Cstop offset='1' stop-color='%232563eb'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E%3Ctext x='32' y='43' font-family='Arial,sans-serif' font-size='30' font-weight='bold' fill='white' text-anchor='middle'%3EBG%3C/text%3E%3C/svg%3E" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2306b6d4'/%3E%3C/svg%3E" />
   <style>
     :root {
       --bg-dark: #0b1623;
@@ -1048,7 +1050,10 @@
         if (result.ok) {
           lastCat = key ? KB[key].cat : "AI";
           chatHistory.push({ role: "assistant", content: result.reply });
-          addMessage(result.reply, "bot", true, replyLang, true, key || null);
+          // audioKey is deliberately null here: the canned MP3 says the OLD
+          // scripted answer, but the text on screen is the NEW AI answer.
+          // Playing the clip would make voice and text disagree.
+          addMessage(result.reply, "bot", true, replyLang, true, null);
           return;
         }
         console.warn("[بركاوي] AI unavailable, using offline KB:", result.error);
@@ -1215,8 +1220,74 @@
           || null;
     }
 
-    function speakText(text, lang, audioKey=null) {
+
+    // =====================================================================
+    //  NEURAL VOICE — Groq/Orpheus Arabic TTS for AI-generated answers.
+    //  The canned STUDIO_AUDIO_EG clips still cover scripted KB answers;
+    //  anything the AI writes on the fly needs real synthesis.
+    //  Everything degrades silently to browser speechSynthesis on failure.
+    // =====================================================================
+    const TTS_ENABLED  = true;
+    const TTS_ENDPOINT = "/api/tts";
+    const TTS_CACHE    = new Map();   // text -> objectURL, per session
+    let   ttsObjectURL = null;
+
+    function ttsCacheKey(text, lang) { return lang + "|" + text; }
+
+    async function synthVoice(text, lang) {
+      const key = ttsCacheKey(text, lang);
+      if (TTS_CACHE.has(key)) return TTS_CACHE.get(key);
+      if (!TTS_ENABLED || lang !== "eg") return null;   // keep browser TTS for EN/MSA
+
+      try {
+        const res = await fetch(TTS_ENDPOINT, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: text, voice: "Solale" })
+        });
+        if (!res.ok) {
+          const err = await res.text().catch(() => "");
+          console.warn("[بركاوي] TTS unavailable (" + res.status + "):", err.slice(0, 300));
+          return null;
+        }
+        const blob = await res.blob();
+        if (!blob || blob.size < 1024) {
+          console.warn("[بركاوي] TTS returned an empty payload");
+          return null;
+        }
+        const url = URL.createObjectURL(blob);
+        TTS_CACHE.set(key, url);
+        return url;
+      } catch (e) {
+        console.warn("[بركاوي] TTS request failed:", String(e));
+        return null;
+      }
+    }
+
+    function playUrl(url, onDone) {
+      const audio = new Audio(url);
+      activeAudio = audio;
+      audio.onplay = () => {
+        ringEl.classList.add("speaking");
+        document.getElementById("btnStopSpeak").style.display = "inline-block";
+      };
+      audio.onended = audio.onerror = () => {
+        if (activeAudio === audio) activeAudio = null;
+        ringEl.classList.remove("speaking");
+        document.getElementById("btnStopSpeak").style.display = "none";
+        if (onDone) onDone();
+      };
+      audio.play().catch(() => {
+        ringEl.classList.remove("speaking");
+        document.getElementById("btnStopSpeak").style.display = "none";
+      });
+      return audio;
+    }
+
+    async function speakText(text, lang, audioKey=null) {
       stopSpeaking();
+
+      // 1) Canned studio clip — only valid when the text IS the scripted answer.
 
       // Use embedded Studio Egyptian Arabic MP3 audio whenever available (works reliably on Edge, Chrome, Safari, Mobile!)
       if (lang === "eg" && audioKey && STUDIO_AUDIO_EG[audioKey]) {
@@ -1235,7 +1306,11 @@
         return;
       }
 
-      // Edge/Chrome-safe Web Speech fallback for English & Standard Arabic
+      // 2) Neural Arabic voice for freshly generated AI text.
+      const synthUrl = await synthVoice(text, lang);
+      if (synthUrl) { playUrl(synthUrl); return; }
+
+      // 3) Edge/Chrome-safe Web Speech fallback for English & Standard Arabic
       if (!("speechSynthesis" in window)) return;
       const cleaned = cleanForSpeech(text, lang);
       if (!cleaned) return;
