@@ -7,11 +7,10 @@
  *  Optional:         GROQ_TTS_MODEL    (default canopylabs/orpheus-arabic-saudi)
  *                    GROQ_TTS_VOICES   (comma list, tried in order)
  *
- *  Valid voices for canopylabs/orpheus-arabic-saudi (confirmed by API error):
- *     fahad  sultan  abdullah   (male)
- *     noura  lulwa   aisha      (female)
+ *  Valid male voices for canopylabs/orpheus-arabic-saudi:
+ *     fahad  sultan  abdullah
  *
- *  Response: audio/mpeg on success, JSON error with a readable detail otherwise.
+ *  Response: audio/wav on success, JSON error with a readable detail otherwise.
  */
 
 export default async function handler(req, res) {
@@ -32,9 +31,9 @@ export default async function handler(req, res) {
 
   const model = process.env.GROQ_TTS_MODEL || "canopylabs/orpheus-arabic-saudi";
 
-  // Berkawy is a male Egyptian IT officer, so male voices lead the list.
+  // Berkawy is a male Egyptian IT officer — male voices only.
   const voices = (
-    process.env.GROQ_TTS_VOICES || "fahad,sultan,abdullah,noura,lulwa,aisha"
+    process.env.GROQ_TTS_VOICES || "fahad,sultan,abdullah"
   )
     .split(",")
     .map((v) => v.trim())
@@ -61,7 +60,7 @@ export default async function handler(req, res) {
             model,
             voice,
             input: text,
-            response_format: "mp3",
+            response_format: "wav",
           }),
           signal: controller.signal,
         }
@@ -84,7 +83,7 @@ export default async function handler(req, res) {
         continue;
       }
 
-      res.setHeader("Content-Type", "audio/mpeg");
+      res.setHeader("Content-Type", "audio/wav");
       res.setHeader("Content-Length", String(buf.length));
       res.setHeader("X-TTS-Voice", voice);
       return res.status(200).send(buf);
