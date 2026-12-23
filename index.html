@@ -234,7 +234,24 @@
     .btn-escalate { background: #ea580c; color: #fff; }
     .btn-whatsapp { background: #25D366; color: #0b1623; font-weight: 800; }
     .btn-secondary { background: #334155; color: #f8fafc; }
-    .chat-input-bar {
+
+    .typing-bubble { display:inline-flex; align-items:center; gap:5px; padding:4px 2px; }
+    .typing-dot {
+      width:7px; height:7px; border-radius:50%; background:var(--accent-2);
+      opacity:.45; animation: typingBounce 1.15s infinite ease-in-out;
+    }
+    .typing-dot:nth-child(2){ animation-delay:.16s }
+    .typing-dot:nth-child(3){ animation-delay:.32s }
+    @keyframes typingBounce {
+      0%,60%,100% { transform: translateY(0); opacity:.35 }
+      30%         { transform: translateY(-5px); opacity:1 }
+    }
+    .msg-source {
+      margin-top:8px; font-size:10.5px; color:var(--muted);
+      display:flex; align-items:center; gap:5px; opacity:.85;
+    }
+    .msg-source i { font-style:normal }
+        .chat-input-bar {
       padding: 14px 16px;
       border-top: 1px solid var(--border);
       display: flex;
@@ -782,7 +799,7 @@
       document.documentElement.lang = currentLang === "en" ? "en" : "ar";
       document.getElementById("brandTitle").textContent = u.brandTitle;
       document.getElementById("pillOnline").textContent = u.pillOnline;
-      document.getElementById("pillDraft").textContent = u.pillDraft;
+      const _pillDraft = document.getElementById("pillDraft"); if (_pillDraft) _pillDraft.textContent = u.pillDraft;
       document.getElementById("btnOpenTicket").textContent = u.btnOpenTicket;
       document.getElementById("avatarStatusText").textContent = u.avatarStatus;
       document.getElementById("officerName").textContent = u.officerName;
@@ -894,6 +911,8 @@
 
     function resetChat() {
       chatEl.innerHTML = "";
+      chatHistory = [];
+      aiBusy = false;
       stopSpeaking();
       addMessage(UI[currentLang].greeting, "bot", false, currentLang, false, "greeting");
     }
@@ -939,26 +958,104 @@
       return bestKey;
     }
 
-    function handleSend(e) {
+    // =====================================================================
+    //  AI ENGINE — talks to OpenAI through the /api/chat serverless proxy.
+    //  The API key never reaches the browser; it lives in Vercel env vars.
+    // =====================================================================
+    const AI_ENABLED   = true;      // false => pure offline knowledge base
+    const AI_TIMEOUT   = 22000;     // ms before we fall back to the KB
+    const AI_ENDPOINT  = "/api/chat";
+    const AI_HISTORY   = 8;         // turns of context sent upstream
+
+    let chatHistory = [];
+    let aiBusy = false;
+
+    function showTyping() {
+      hideTyping();
+      const div = document.createElement("div");
+      div.className = "msg bot";
+      div.id = "typingBubble";
+      div.innerHTML =
+        '<span class="typing-bubble"><span class="typing-dot"></span>' +
+        '<span class="typing-dot"></span><span class="typing-dot"></span></span>';
+      chatEl.appendChild(div);
+      chatEl.scrollTop = chatEl.scrollHeight;
+    }
+
+    function hideTyping() {
+      const t = document.getElementById("typingBubble");
+      if (t) t.remove();
+    }
+
+    async function askAI(message, lang) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), AI_TIMEOUT);
+      try {
+        const res = await fetch(AI_ENDPOINT, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: message,
+            lang: lang,
+            history: chatHistory.slice(-AI_HISTORY)
+          }),
+          signal: controller.signal
+        });
+        clearTimeout(timer);
+        if (!res.ok) return { ok: false, error: "HTTP " + res.status };
+        const data = await res.json();
+        if (!data || typeof data.reply !== "string" || !data.reply.trim()) {
+          return { ok: false, error: "empty reply" };
+        }
+        return { ok: true, reply: data.reply.trim(), source: data.source || "ai" };
+      } catch (err) {
+        clearTimeout(timer);
+        return { ok: false, error: String(err) };
+      }
+    }
+
+    function kbFallback(replyLang, key) {
+      if (key) {
+        lastCat = KB[key].cat;
+        addMessage(KB[key][replyLang], "bot", true, replyLang, true, key);
+      } else {
+        lastCat = "Other";
+        addMessage(UI[replyLang].fallback, "bot", true, replyLang, true, "fallback");
+      }
+    }
+
+    async function handleSend(e) {
       e.preventDefault();
       if (isListening) stopListening();
       const input = document.getElementById("userInput");
       const val = input.value.trim();
-      if (!val) return;
+      if (!val || aiBusy) return;
       input.value = "";
       lastIssueText = val;
       const replyLang = detectInputLang(val);
       addMessage(val, "user", false, replyLang);
+      chatHistory.push({ role: "user", content: val });
+
       const key = detectCategory(val);
-      setTimeout(() => {
-        if (key) {
-          lastCat = KB[key].cat;
-          addMessage(KB[key][replyLang], "bot", true, replyLang, true, key);
-        } else {
-          lastCat = "Other";
-          addMessage(UI[replyLang].fallback, "bot", true, replyLang, true, "fallback");
+
+      // --- 1) Real AI brain -------------------------------------------------
+      if (AI_ENABLED) {
+        aiBusy = true;
+        showTyping();
+        const result = await askAI(val, replyLang);
+        hideTyping();
+        aiBusy = false;
+        if (result.ok) {
+          lastCat = key ? KB[key].cat : "AI";
+          chatHistory.push({ role: "assistant", content: result.reply });
+          addMessage(result.reply, "bot", true, replyLang, true, key || null);
+          return;
         }
-      }, 360);
+        console.warn("[بركاوي] AI unavailable, using offline KB:", result.error);
+      }
+
+      // --- 2) Offline knowledge base (always works) -------------------------
+      kbFallback(replyLang, key);
     }
 
     function markSolved() {
