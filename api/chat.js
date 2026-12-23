@@ -3,9 +3,16 @@
  *  Keeps GROQ_API_KEY server-side; the browser never sees it.
  *
  *  Required env var:  GROQ_API_KEY        (from https://console.groq.com/keys)
- *  Optional env vars: GROQ_MODEL          (default llama-3.3-70b-versatile)
- *                     GROQ_FALLBACK_MODEL (default llama-3.1-8b-instant)
+ *  Optional env vars: GROQ_MODEL          (default openai/gpt-oss-120b)
+ *                     GROQ_FALLBACK_MODEL (default allam-2-7b)
  *                     GROQ_MAX_TOKENS     (default 700)
+ *
+ *  Models enabled for THIS organization (from console.groq.com limits page):
+ *     openai/gpt-oss-120b   10 rpm / 100 rpd / 8K tpm / 200K tpd   <- smartest
+ *     openai/gpt-oss-20b    10 rpm / 100 rpd / 8K tpm / 200K tpd
+ *     qwen/qwen3.8-27b      10 rpm / 100 rpd / 8K tpm / 200K tpd
+ *     allam-2-7b            10 rpm / 100 rpd / 6K tpm / 500K tpd   <- Arabic-native
+ *  NOTE: llama-3.3-70b-versatile / llama-3.1-8b-instant are NOT enabled here.
  */
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
@@ -143,17 +150,31 @@ export default async function handler(req, res) {
   ];
 
   const maxTokens = Number(process.env.GROQ_MAX_TOKENS || 700);
-  const primary = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
 
-  let result = await callGroq(apiKey, primary, messages, maxTokens);
+  // Every model has its OWN rate limit bucket, so walking the chain buys us
+  // roughly 3x the throughput before anything is exhausted.
+  const modelChain = (
+    process.env.GROQ_MODEL || "openai/gpt-oss-120b,allam-2-7b,qwen/qwen3.8-27b"
+  )
+    .split(",")
+    .map((m) => m.trim())
+    .filter(Boolean);
 
-  // If the main model is rate-limited or unavailable, try the lighter one.
-  if (!result.ok && (result.status === 429 || result.status === 503 || result.status === 404)) {
-    const fallback = process.env.GROQ_FALLBACK_MODEL || "llama-3.1-8b-instant";
-    if (fallback !== primary) {
-      const second = await callGroq(apiKey, fallback, messages, maxTokens);
-      if (second.ok) result = { ...second, model: fallback };
+  let result = { ok: false, status: 502, detail: "no_models_configured" };
+
+  for (const model of modelChain) {
+    result = await callGroq(apiKey, model, messages, maxTokens);
+    if (result.ok) {
+      result.model = model;
+      break;
     }
+    // Keep walking only on failures that another model could actually fix.
+    // Groq reports a disabled/renamed model as HTTP 400 + model_not_found,
+    // so that specific case IS worth retrying; a genuine bad request is not.
+    const transportRetry = [404, 408, 429, 500, 502, 503, 504].includes(result.status);
+    const modelUnavailable =
+      /model_not_found|does not exist|do not have access/i.test(result.detail || "");
+    if (!transportRetry && !modelUnavailable) break;
   }
 
   if (!result.ok) {
@@ -166,7 +187,8 @@ export default async function handler(req, res) {
   return res.status(200).json({
     reply: result.reply,
     source: "ai",
-    model: result.model || primary,
+    api_version: "groq-v2",
+    model: result.model || modelChain[0],
     usage: result.usage,
   });
 }
