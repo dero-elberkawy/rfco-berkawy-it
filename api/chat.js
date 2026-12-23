@@ -1,12 +1,14 @@
 /**
- *  /api/chat — Vercel serverless proxy to OpenAI.
- *  Keeps OPENAI_API_KEY server-side, adds the Berkawy persona, and
- *  injects the curated IT knowledge so answers stay accurate and on-brand.
+ *  /api/chat — Vercel serverless proxy to Groq (free tier, OpenAI-compatible).
+ *  Keeps GROQ_API_KEY server-side; the browser never sees it.
  *
- *  Required env var:  OPENAI_API_KEY
- *  Optional env vars: OPENAI_MODEL   (default gpt-4o-mini)
- *                     OPENAI_MAX_TOKENS (default 700)
+ *  Required env var:  GROQ_API_KEY        (from https://console.groq.com/keys)
+ *  Optional env vars: GROQ_MODEL          (default llama-3.3-70b-versatile)
+ *                     GROQ_FALLBACK_MODEL (default llama-3.1-8b-instant)
+ *                     GROQ_MAX_TOKENS     (default 700)
  */
+
+const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 
 const SYSTEM_PROMPT = `
 انت "بركاوي الجن" — Officer بتاع دعم فني (IT Help Desk) في شركة RFCO.
@@ -35,7 +37,7 @@ Outlook/Email، الشبكة والـ Wi-Fi، الطابعات والسكانر�
 مشاكل البطء والتعريفات، وطباعة A4/مقاسات الورق.
 `;
 
-const OFFLINE_KB_HINT = `
+const KB_HINT = `
 Knowledge snippets you may rely on (use only what is relevant):
 - Outlook stuck: check Send/Receive tab > Work Offline is off; try outlook.office.com;
   check Outbox for attachments > 25 MB; File > Office Account > sign out/in.
@@ -53,8 +55,52 @@ Knowledge snippets you may rely on (use only what is relevant):
 
 function langHint(lang) {
   if (lang === "en") return "The user is writing in English. Reply in English.";
-  if (lang === "ar") return "The user is writing in Formal Arabic. Reply in Formal Arabic (fusha).";
+  if (lang === "ar")
+    return "The user is writing in Formal Arabic. Reply in Formal Arabic (fusha).";
   return "The user is writing in Egyptian Arabic. Reply in Egyptian Arabic (Ammiya).";
+}
+
+async function callGroq(apiKey, model, messages, maxTokens) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
+  try {
+    const upstream = await fetch(GROQ_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        temperature: 0.5,
+        top_p: 0.9,
+        max_tokens: maxTokens,
+      }),
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+
+    if (!upstream.ok) {
+      const detail = await upstream.text().catch(() => "");
+      return { ok: false, status: upstream.status, detail: detail.slice(0, 500) };
+    }
+
+    const data = await upstream.json();
+    const reply = data?.choices?.[0]?.message?.content?.trim();
+    if (!reply) return { ok: false, status: 502, detail: "empty_response" };
+
+    return {
+      ok: true,
+      reply,
+      usage: data.usage
+        ? { prompt: data.usage.prompt_tokens, completion: data.usage.completion_tokens }
+        : null,
+    };
+  } catch (err) {
+    clearTimeout(timeout);
+    return { ok: false, status: 504, detail: String(err) };
+  }
 }
 
 export default async function handler(req, res) {
@@ -64,9 +110,9 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: "method_not_allowed" });
   }
 
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) {
-    // Not configured -> tell the client to use its offline knowledge base.
+    // Not configured -> client falls back to its offline knowledge base.
     return res.status(503).json({ error: "missing_api_key" });
   }
 
@@ -91,54 +137,36 @@ export default async function handler(req, res) {
     : [];
 
   const messages = [
-    { role: "system", content: SYSTEM_PROMPT + "\n" + OFFLINE_KB_HINT + "\n" + langHint(lang) },
+    { role: "system", content: SYSTEM_PROMPT + "\n" + KB_HINT + "\n" + langHint(lang) },
     ...safeHistory,
     { role: "user", content: message },
   ];
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 20000);
+  const maxTokens = Number(process.env.GROQ_MAX_TOKENS || 700);
+  const primary = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
 
-  try {
-    const upstream = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: process.env.OPENAI_MODEL || "gpt-4o-mini",
-        messages,
-        temperature: 0.45,
-        top_p: 0.9,
-        max_tokens: Number(process.env.OPENAI_MAX_TOKENS || 700),
-      }),
-      signal: controller.signal,
-    });
-    clearTimeout(timeout);
+  let result = await callGroq(apiKey, primary, messages, maxTokens);
 
-    if (!upstream.ok) {
-      const detail = await upstream.text().catch(() => "");
-      return res.status(upstream.status).json({
-        error: "upstream_error",
-        detail: detail.slice(0, 400),
-      });
+  // If the main model is rate-limited or unavailable, try the lighter one.
+  if (!result.ok && (result.status === 429 || result.status === 503 || result.status === 404)) {
+    const fallback = process.env.GROQ_FALLBACK_MODEL || "llama-3.1-8b-instant";
+    if (fallback !== primary) {
+      const second = await callGroq(apiKey, fallback, messages, maxTokens);
+      if (second.ok) result = { ...second, model: fallback };
     }
-
-    const data = await upstream.json();
-    const reply = data?.choices?.[0]?.message?.content?.trim();
-
-    if (!reply) return res.status(502).json({ error: "empty_response" });
-
-    return res.status(200).json({
-      reply,
-      source: "ai",
-      usage: data.usage
-        ? { prompt: data.usage.prompt_tokens, completion: data.usage.completion_tokens }
-        : null,
-    });
-  } catch (err) {
-    clearTimeout(timeout);
-    return res.status(504).json({ error: "timeout_or_network", detail: String(err) });
   }
+
+  if (!result.ok) {
+    return res.status(result.status || 502).json({
+      error: "upstream_error",
+      detail: result.detail,
+    });
+  }
+
+  return res.status(200).json({
+    reply: result.reply,
+    source: "ai",
+    model: result.model || primary,
+    usage: result.usage,
+  });
 }
