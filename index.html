@@ -1243,7 +1243,7 @@
         const res = await fetch(TTS_ENDPOINT, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: text, voice: "Solale" })
+          body: JSON.stringify({ text: text })
         });
         if (!res.ok) {
           const err = await res.text().catch(() => "");
